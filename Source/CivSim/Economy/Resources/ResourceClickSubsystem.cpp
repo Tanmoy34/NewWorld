@@ -5,6 +5,7 @@
 #include "Economy/Resources/InventoryComponent.h"
 #include "EnhancedInputComponent.h"
 #include "InputAction.h"
+#include "Economy/Resources/OutputBuildings/OutputBuilding.h"
 #include "Economy/Resources/ResourceDefinition.h"
 #include "Economy/Resources/ResourceNode.h"
 #include "Economy/Resources/Storage/Storage.h"
@@ -135,6 +136,41 @@ void UResourceClickSubsystem::HandleInteractClick()
 		}
 		LastHandledFrame = GFrameCounter;
 		Storage->Interact(Pawn);
+		return;
+	}
+
+	if (AOutputBuilding* Building = Cast<AOutputBuilding>(Hit.GetActor()))
+	{
+		if (LastHandledFrame == GFrameCounter)
+		{
+			return;
+		}
+		LastHandledFrame = GFrameCounter;
+
+		if (Building->IsExtracted() || !IsValid(Building->GetResource()))
+		{
+			if (GEngine)
+			{
+				GEngine->AddOnScreenDebugMessage(-1, 1.5f, FColor::Yellow, TEXT("Nothing to extract"));
+			}
+			return;
+		}
+
+		const int32 Dropped = Building->Extract();
+		if (Dropped <= 0 || !GEngine)
+		{
+			return;
+		}
+
+		const FText ResourceName = Building->GetResource()->DisplayName;
+		GEngine->AddOnScreenDebugMessage(
+			-1,
+			2.f,
+			FColor::Green,
+			FString::Printf(
+				TEXT("Dropped %d %s piles"),
+				Dropped,
+				*ResourceName.ToString()));
 		return;
 	}
 

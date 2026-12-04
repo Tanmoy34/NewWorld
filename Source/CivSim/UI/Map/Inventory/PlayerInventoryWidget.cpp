@@ -6,8 +6,6 @@
 #include "Components/Button.h"
 #include "Components/Border.h"
 #include "Components/ContentWidget.h"
-#include "Components/HorizontalBox.h"
-#include "Components/HorizontalBoxSlot.h"
 #include "Components/Image.h"
 #include "Components/Overlay.h"
 #include "Components/OverlaySlot.h"
@@ -15,8 +13,6 @@
 #include "Components/SizeBox.h"
 #include "Components/TextBlock.h"
 #include "Components/UniformGridPanel.h"
-#include "Components/VerticalBox.h"
-#include "Components/VerticalBoxSlot.h"
 #include "Economy/Resources/InventoryComponent.h"
 #include "Economy/Resources/ItemStack.h"
 #include "Economy/Resources/ResourceDefinition.h"
@@ -57,144 +53,6 @@ void UPlayerInventoryWidget::NativeOnInitialized()
 {
 	Super::NativeOnInitialized();
 	SetVisibility(ESlateVisibility::Visible);
-
-	UWidgetTree* Tree = WidgetTree.Get();
-
-	UOverlay* Screen = Tree->ConstructWidget<UOverlay>(UOverlay::StaticClass(), TEXT("Screen"));
-	Tree->RootWidget = Screen;
-
-	UBorder* Dim = Tree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("Dim"));
-	Dim->SetBrushColor(FLinearColor(0.f, 0.f, 0.f, 0.62f));
-	Dim->SetVisibility(ESlateVisibility::Visible);
-	if (UOverlaySlot* DimSlot = Screen->AddChildToOverlay(Dim))
-	{
-		DimSlot->SetHorizontalAlignment(HAlign_Fill);
-		DimSlot->SetVerticalAlignment(VAlign_Fill);
-	}
-
-	UBorder* Panel = Tree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("Panel"));
-	Panel->SetBrushColor(FLinearColor(0.07f, 0.08f, 0.07f, 0.96f));
-	Panel->SetPadding(FMargin(18.f));
-	Panel->SetVisibility(ESlateVisibility::Visible);
-	if (UOverlaySlot* PanelSlot = Screen->AddChildToOverlay(Panel))
-	{
-		PanelSlot->SetHorizontalAlignment(HAlign_Fill);
-		PanelSlot->SetVerticalAlignment(VAlign_Fill);
-	}
-
-	UVerticalBox* Column = Tree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("Column"));
-	Panel->SetContent(Column);
-
-	UHorizontalBox* Needs = Tree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("Needs"));
-	if (UVerticalBoxSlot* NeedsSlot = Column->AddChildToVerticalBox(Needs))
-	{
-		NeedsSlot->SetPadding(FMargin(0.f, 14.f, 0.f, 8.f));
-	}
-
-	auto AddNeed = [Tree, Needs](const FName& Name, const TCHAR* Label, const FLinearColor& Color, TObjectPtr<UTextBlock>& Text, TObjectPtr<UProgressBar>& Bar)
-	{
-		UVerticalBox* NeedColumn = Tree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), Name);
-		Text = MakeText(Tree, *FString::Printf(TEXT("%sText"), *Name.ToString()), Label, 13, Color);
-		NeedColumn->AddChildToVerticalBox(Text);
-
-		Bar = Tree->ConstructWidget<UProgressBar>(UProgressBar::StaticClass(), *FString::Printf(TEXT("%sBar"), *Name.ToString()));
-		Bar->SetPercent(1.f);
-		Bar->SetFillColorAndOpacity(Color);
-		if (UVerticalBoxSlot* BarSlot = NeedColumn->AddChildToVerticalBox(Bar))
-		{
-			BarSlot->SetPadding(FMargin(0.f, 4.f, 16.f, 0.f));
-		}
-
-		if (UHorizontalBoxSlot* NeedSlot = Needs->AddChildToHorizontalBox(NeedColumn))
-		{
-			NeedSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
-		}
-	};
-
-	AddNeed(TEXT("Health"), TEXT("Health 100"), FLinearColor(0.78f, 0.24f, 0.2f), HealthText, HealthBar);
-	AddNeed(TEXT("Food"), TEXT("Food 100"), FLinearColor(0.86f, 0.58f, 0.18f), FoodText, FoodBar);
-	AddNeed(TEXT("Water"), TEXT("Water 100"), FLinearColor(0.28f, 0.58f, 0.86f), WaterText, WaterBar);
-	AddNeed(TEXT("Comfort"), TEXT("Comfortable 100"), FLinearColor(0.45f, 0.7f, 0.32f), ComfortText, ComfortBar);
-
-	UHorizontalBox* Body = Tree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("Body"));
-	if (UVerticalBoxSlot* BodySlot = Column->AddChildToVerticalBox(Body))
-	{
-		BodySlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
-		BodySlot->SetPadding(FMargin(0.f, 8.f, 0.f, 0.f));
-	}
-
-	UVerticalBox* PlayerColumn = Tree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("PlayerColumn"));
-	if (UHorizontalBoxSlot* PlayerSlot = Body->AddChildToHorizontalBox(PlayerColumn))
-	{
-		PlayerSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
-		PlayerSlot->SetPadding(FMargin(0.f, 0.f, 24.f, 0.f));
-	}
-
-	PlayerColumn->AddChildToVerticalBox(
-		MakeText(Tree, TEXT("Title"), TEXT("INVENTORY"), 18, FLinearColor(0.82f, 0.84f, 0.78f)));
-
-	StoreHint = MakeText(
-		Tree,
-		TEXT("StoreHint"),
-		TEXT("Click your item to store it. Click storage to take it back."),
-		13,
-		FLinearColor(0.78f, 0.9f, 0.55f));
-	StoreHint->SetVisibility(ESlateVisibility::Collapsed);
-	if (UVerticalBoxSlot* HintSlot = PlayerColumn->AddChildToVerticalBox(StoreHint))
-	{
-		HintSlot->SetPadding(FMargin(0.f, 6.f, 0.f, 0.f));
-	}
-
-	WeightBar = Tree->ConstructWidget<UProgressBar>(UProgressBar::StaticClass(), TEXT("WeightBar"));
-	WeightBar->SetPercent(0.f);
-	WeightBar->SetFillColorAndOpacity(FLinearColor(0.45f, 0.62f, 0.28f, 1.f));
-	if (UVerticalBoxSlot* BarSlot = PlayerColumn->AddChildToVerticalBox(WeightBar))
-	{
-		BarSlot->SetPadding(FMargin(0.f, 10.f, 0.f, 4.f));
-	}
-
-	WeightText = MakeText(Tree, TEXT("Weight"), TEXT("0 / 0"), 12, FLinearColor(0.62f, 0.64f, 0.58f));
-	if (UVerticalBoxSlot* WeightSlot = PlayerColumn->AddChildToVerticalBox(WeightText))
-	{
-		WeightSlot->SetPadding(FMargin(0.f, 0.f, 0.f, 12.f));
-	}
-
-	SlotGrid = Tree->ConstructWidget<UUniformGridPanel>(UUniformGridPanel::StaticClass(), TEXT("SlotGrid"));
-	SlotGrid->SetSlotPadding(FMargin(4.f));
-	SlotGrid->SetMinDesiredSlotWidth(SlotSize);
-	SlotGrid->SetMinDesiredSlotHeight(SlotHeight);
-	PlayerColumn->AddChildToVerticalBox(SlotGrid);
-
-	UVerticalBox* StorageBox = Tree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("StorageColumn"));
-	StorageColumn = StorageBox;
-	StorageBox->SetVisibility(ESlateVisibility::Collapsed);
-	if (UHorizontalBoxSlot* StorageSlot = Body->AddChildToHorizontalBox(StorageBox))
-	{
-		StorageSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
-	}
-
-	StorageBox->AddChildToVerticalBox(
-		MakeText(Tree, TEXT("StorageTitle"), TEXT("STORAGE"), 18, FLinearColor(0.82f, 0.84f, 0.78f)));
-
-	StorageWeightBar = Tree->ConstructWidget<UProgressBar>(UProgressBar::StaticClass(), TEXT("StorageWeightBar"));
-	StorageWeightBar->SetPercent(0.f);
-	StorageWeightBar->SetFillColorAndOpacity(FLinearColor(0.45f, 0.62f, 0.28f, 1.f));
-	if (UVerticalBoxSlot* StorageBarSlot = StorageBox->AddChildToVerticalBox(StorageWeightBar))
-	{
-		StorageBarSlot->SetPadding(FMargin(0.f, 10.f, 0.f, 4.f));
-	}
-
-	StorageWeightText = MakeText(Tree, TEXT("StorageWeight"), TEXT("0 / 0"), 12, FLinearColor(0.62f, 0.64f, 0.58f));
-	if (UVerticalBoxSlot* StorageWeightSlot = StorageBox->AddChildToVerticalBox(StorageWeightText))
-	{
-		StorageWeightSlot->SetPadding(FMargin(0.f, 0.f, 0.f, 12.f));
-	}
-
-	StorageGrid = Tree->ConstructWidget<UUniformGridPanel>(UUniformGridPanel::StaticClass(), TEXT("StorageGrid"));
-	StorageGrid->SetSlotPadding(FMargin(4.f));
-	StorageGrid->SetMinDesiredSlotWidth(SlotSize);
-	StorageGrid->SetMinDesiredSlotHeight(SlotHeight);
-	StorageBox->AddChildToVerticalBox(StorageGrid);
 }
 
 FReply UPlayerInventoryWidget::NativeOnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)

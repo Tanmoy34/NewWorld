@@ -5,6 +5,7 @@
 #include "ResourceNode.generated.h"
 
 class UResourceDefinition;
+class UStaticMesh;
 class UStaticMeshComponent;
 class UInventoryComponent;
 
@@ -18,12 +19,13 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE(FResourceNodeDepletedSignature);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FResourceNodeRegrownSignature);
 
 /**
- * Base class for any actor that can be harvested for a resource,
- * such as a tree (wood), a coal seam or a silver vein.
+ * Loose resource lying in the world. Right-click collects it into an
+ * inventory, or feeds survival when bIsConsumable is set.
  *
- * The resource type is defined entirely by the assigned
- * UResourceDefinition, so one class can represent many materials.
- * Subclasses exist only to carry different default tuning and meshes.
+ * Trees, mines, and other output buildings are not this class. Extracting
+ * one of those drops these nodes, and the player collects the drops.
+ * Subclasses only carry different defaults. AExtractedResourceNode is the
+ * pile an output building spawns.
  */
 UCLASS(Abstract)
 class CIVSIM_API AResourceNode : public AActor
@@ -51,6 +53,13 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "CivSim|Resource Node")
 	bool IsConsumable() const { return bIsConsumable; }
+
+	/**
+	 * Configures a pile spawned by an output building. Call this before the
+	 * pile begins play. One collect takes Amount. The pile does not regrow.
+	 * Uses PileMesh, then the resource world mesh, then a visible fallback.
+	 */
+	void InitializeAsExtractedPile(UResourceDefinition* InResource, int32 Amount, UStaticMesh* PileMesh = nullptr);
 	
 	
 
@@ -108,4 +117,11 @@ private:
 	void Regrow();
 
 	FTimerHandle RegrowTimerHandle;
+};
+
+/** Loose pile dropped when an output building is extracted. */
+UCLASS(DisplayName = "Extracted Resource Node")
+class CIVSIM_API AExtractedResourceNode : public AResourceNode
+{
+	GENERATED_BODY()
 };

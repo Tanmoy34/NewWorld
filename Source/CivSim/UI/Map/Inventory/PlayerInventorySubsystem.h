@@ -29,6 +29,8 @@ private:
 
 	void ShowInventory(class APlayerController* PlayerController, UInventoryComponent* StorageInventory);
 
+	TSubclassOf<UPlayerInventoryWidget> ResolveWidgetClass() const;
+
 	UPROPERTY()
 	TObjectPtr<UPlayerInventoryWidget> InventoryWidget;
 

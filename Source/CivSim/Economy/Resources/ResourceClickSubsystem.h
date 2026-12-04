@@ -5,8 +5,9 @@
 #include "ResourceClickSubsystem.generated.h"
 
 /**
- * Listens for a right click (interact) and harvests the resource node under
- * the cursor into the player pawn's inventory, when that inventory has room.
+ * Listens for a right click (interact). An output building drops resource
+ * piles. A resource node is collected into the player pawn's inventory,
+ * when that inventory has room.
  * Left click remains reserved for navigation / SetDestination.
  */
 UCLASS()

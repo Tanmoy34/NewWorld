@@ -12,6 +12,18 @@
 #include "Widgets/Layout/Anchors.h"
 #include "TimerManager.h"
 
+TSubclassOf<UPlayerInventoryWidget> UPlayerInventorySubsystem::ResolveWidgetClass() const
+{
+	if (UClass* WidgetClass = LoadClass<UPlayerInventoryWidget>(
+		nullptr,
+		TEXT("/Game/TopDown/MY_staff/UI/WBP_PlayerInventory.WBP_PlayerInventory_C")))
+	{
+		return WidgetClass;
+	}
+
+	return UPlayerInventoryWidget::StaticClass();
+}
+
 void UPlayerInventorySubsystem::OnWorldBeginPlay(UWorld& InWorld)
 {
 	Super::OnWorldBeginPlay(InWorld);
@@ -107,7 +119,7 @@ void UPlayerInventorySubsystem::HandleToggle()
 	{
 		InventoryWidget = CreateWidget<UPlayerInventoryWidget>(
 			PlayerController,
-			UPlayerInventoryWidget::StaticClass());
+			ResolveWidgetClass());
 		if (!InventoryWidget)
 		{
 			return;
@@ -147,7 +159,7 @@ void UPlayerInventorySubsystem::ShowInventory(APlayerController* PlayerControlle
 	{
 		InventoryWidget = CreateWidget<UPlayerInventoryWidget>(
 			PlayerController,
-			UPlayerInventoryWidget::StaticClass());
+			ResolveWidgetClass());
 		if (!InventoryWidget)
 		{
 			return;
@@ -168,6 +180,5 @@ void UPlayerInventorySubsystem::ShowInventory(APlayerController* PlayerControlle
 
 	InventoryWidget->AddToViewport(10);
 	InventoryWidget->SetAnchorsInViewport(FAnchors(0.f, 0.f, 1.f, 1.f));
-	InventoryWidget->SetAlignmentInViewport(FVector2D(0.f, 0.f));
-	InventoryWidget->SetPositionInViewport(FVector2D::ZeroVector, false);
+	InventoryWidget->SetAlignmentInViewport(FVector2D::ZeroVector);
 }

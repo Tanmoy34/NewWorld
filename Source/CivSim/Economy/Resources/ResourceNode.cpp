@@ -35,6 +35,45 @@ void AResourceNode::BeginPlay()
 
 	UpdateVisualState();
 }
+
+void AResourceNode::InitializeAsExtractedPile(UResourceDefinition* InResource, int32 Amount, UStaticMesh* PileMesh)
+{
+	const int32 PileAmount = FMath::Max(1, Amount);
+	Resource = InResource;
+	TotalAmount = PileAmount;
+	YieldPerHarvest = PileAmount;
+	RemainingAmount = PileAmount;
+	bIsConsumable = false;
+	bCanRegrow = false;
+
+	if (!MeshComponent)
+	{
+		return;
+	}
+
+	UStaticMesh* Mesh = PileMesh;
+	if (!Mesh && IsValid(InResource))
+	{
+		Mesh = InResource->WorldMesh.LoadSynchronous();
+	}
+
+	bool bUsingFallback = false;
+	if (!Mesh)
+	{
+		Mesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+		bUsingFallback = true;
+	}
+
+	if (Mesh)
+	{
+		MeshComponent->SetStaticMesh(Mesh);
+		if (bUsingFallback)
+		{
+			MeshComponent->SetRelativeScale3D(FVector(0.4f));
+		}
+	}
+}
+
 int32 AResourceNode::Harvest(UInventoryComponent* TargetInventory)
 {
 	if (IsDepleted() || !IsValid(Resource))
