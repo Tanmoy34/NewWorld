@@ -13,6 +13,14 @@ USurvivalComponent::USurvivalComponent()
 void USurvivalComponent::BeginPlay()
 {
 	Super::BeginPlay();
+
+	// New-game starting needs. The player Blueprint may still have the old 100s saved.
+	Health = 20.f;
+	Food = 30.f;
+	Water = 50.f;
+	Comfort = 0.f;
+	ComfortState = EComfortState::Cold;
+
 	OnSurvivalChanged.Broadcast();
 }
 
@@ -109,6 +117,16 @@ void USurvivalComponent::SetAmbientTemperature(float Celsius)
 	AmbientTemperature = Celsius;
 }
 
+void USurvivalComponent::SetSleeping(bool bSleeping)
+{
+	bIsSleeping = bSleeping;
+}
+
+void USurvivalComponent::SetDressed(bool bDressed)
+{
+	bIsDressed = bDressed;
+}
+
 float USurvivalComponent::ClampNeed(float Value) const
 {
 	return FMath::Clamp(Value, 0.f, 100.f);
@@ -118,6 +136,16 @@ void USurvivalComponent::ApplyNeeds(float DeltaTime)
 {
 	Food = ClampNeed(Food - FoodDecayPerSecond * DeltaTime);
 	Water = ClampNeed(Water - WaterDecayPerSecond * DeltaTime);
+
+	if (const AActor* Owner = GetOwner())
+	{
+		const bool bMoving = Owner->GetVelocity().SizeSquared() > FMath::Square(15.f);
+		if (bMoving)
+		{
+			Food = ClampNeed(Food - MoveFoodPerSecond * DeltaTime);
+			Water = ClampNeed(Water - MoveWaterPerSecond * DeltaTime);
+		}
+	}
 
 	const float TemperatureError = AmbientTemperature - IdealTemperature;
 	const float AbsError = FMath::Abs(TemperatureError);
@@ -129,9 +157,32 @@ void USurvivalComponent::ApplyNeeds(float DeltaTime)
 	}
 
 	const float Excess = FMath::Max(0.f, AbsError - ComfortableRange);
-	const float TargetComfort = 100.f * (1.f - FMath::Clamp(Excess / SevereTemperatureDelta, 0.f, 1.f));
-	Comfort = FMath::FInterpConstantTo(Comfort, TargetComfort, DeltaTime, ComfortAdjustPerSecond);
+	const float WeatherComfort = 100.f * (1.f - FMath::Clamp(Excess / SevereTemperatureDelta, 0.f, 1.f));
+
+	// Food rises only from Eat. Water rises only from Drink.
+	// Comfort rises while sleeping, or fed and watered, or dressed.
+	// Water below 40 pulls comfort down and blocks that rise.
+	if (Water < ComfortDropBelowWater)
+	{
+		Comfort = ClampNeed(Comfort - ComfortThirstDrainPerSecond * DeltaTime);
+	}
+	else if (CanRecoverComfort())
+	{
+		Comfort = FMath::FInterpConstantTo(Comfort, 100.f, DeltaTime, ComfortAdjustPerSecond);
+	}
+	else if (WeatherComfort < Comfort)
+	{
+		Comfort = FMath::FInterpConstantTo(Comfort, WeatherComfort, DeltaTime, ComfortAdjustPerSecond);
+	}
 	Comfort = ClampNeed(Comfort);
+
+	if (CanRecoverHealth())
+	{
+		Health = ClampNeed(Health + HealthRecoveryPerSecond * DeltaTime);
+		Food = ClampNeed(Food - FoodCostWhileHealingPerSecond * DeltaTime);
+		Water = ClampNeed(Water - WaterCostWhileHealingPerSecond * DeltaTime);
+		return;
+	}
 
 	float Damage = 0.f;
 	if (Food <= 0.f)
@@ -142,15 +193,27 @@ void USurvivalComponent::ApplyNeeds(float DeltaTime)
 	{
 		Damage += DehydrationDamagePerSecond;
 	}
-	if (Comfort <= ExposureComfortThreshold)
-	{
-		Damage += ExposureDamagePerSecond;
-	}
+
+	// Comfort starts at 0 and can only rise while sleeping and dressed.
+	// Those are not built yet, so low comfort must not drain health.
 
 	if (Damage > 0.f)
 	{
 		Health = ClampNeed(Health - Damage * DeltaTime);
 	}
+}
+
+bool USurvivalComponent::CanRecoverHealth() const
+{
+	return Food > HealthRecoverMinFood
+		&& Water > HealthRecoverMinWater
+		&& Comfort > HealthRecoverMinComfort;
+}
+
+bool USurvivalComponent::CanRecoverComfort() const
+{
+	const bool bFedAndWatered = Food > ComfortRecoverMinFood && Water >= ComfortRecoverMinWater;
+	return bIsSleeping || bFedAndWatered || bIsDressed;
 }
 
 void USurvivalComponent::BroadcastIfChanged(float PreviousHealth, float PreviousFood, float PreviousWater, float PreviousComfort)

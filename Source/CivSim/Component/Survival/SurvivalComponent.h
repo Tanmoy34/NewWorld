@@ -48,6 +48,20 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "CivSim|Survival")
 	void SetAmbientTemperature(float Celsius);
 
+	/** Sleep is not built yet. Later, a bed sets this while the player is asleep. */
+	UFUNCTION(BlueprintCallable, Category = "CivSim|Survival")
+	void SetSleeping(bool bSleeping);
+
+	/** Clothing is not built yet. Later, getting dressed sets this. */
+	UFUNCTION(BlueprintCallable, Category = "CivSim|Survival")
+	void SetDressed(bool bDressed);
+
+	UFUNCTION(BlueprintPure, Category = "CivSim|Survival")
+	bool IsSleeping() const { return bIsSleeping; }
+
+	UFUNCTION(BlueprintPure, Category = "CivSim|Survival")
+	bool IsDressed() const { return bIsDressed; }
+
 	UFUNCTION(BlueprintPure, Category = "CivSim|Survival")
 	float GetHealth() const { return Health; }
 
@@ -89,16 +103,16 @@ protected:
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "CivSim|Survival", meta = (ClampMin = "0", ClampMax = "100"))
-	float Health = 100.f;
+	float Health = 20.f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "CivSim|Survival", meta = (ClampMin = "0", ClampMax = "100"))
-	float Food = 100.f;
+	float Food = 30.f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "CivSim|Survival", meta = (ClampMin = "0", ClampMax = "100"))
-	float Water = 100.f;
+	float Water = 50.f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "CivSim|Survival", meta = (ClampMin = "0", ClampMax = "100"))
-	float Comfort = 100.f;
+	float Comfort = 0.f;
 
 	/** Food points lost per second. 100 / 0.08 is about 20 minutes. */
 	UPROPERTY(EditAnywhere, Category = "CivSim|Survival|Rates", meta = (ClampMin = "0"))
@@ -108,9 +122,50 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "CivSim|Survival|Rates", meta = (ClampMin = "0"))
 	float WaterDecayPerSecond = 0.12f;
 
-	/** How fast comfort chases the temperature. Higher feels snappier. */
+	/** Extra food spent per second while the owner is moving. */
+	UPROPERTY(EditAnywhere, Category = "CivSim|Survival|Rates", meta = (ClampMin = "0"))
+	float MoveFoodPerSecond = 0.05f;
+
+	/** Extra water spent per second while the owner is moving. */
+	UPROPERTY(EditAnywhere, Category = "CivSim|Survival|Rates", meta = (ClampMin = "0"))
+	float MoveWaterPerSecond = 0.08f;
+
+	/** Comfort lost per second while water is below ComfortDropBelowWater. */
+	UPROPERTY(EditAnywhere, Category = "CivSim|Survival|Rates", meta = (ClampMin = "0"))
+	float ComfortThirstDrainPerSecond = 1.f;
+
+	UPROPERTY(EditAnywhere, Category = "CivSim|Survival|Recovery", meta = (ClampMin = "0", ClampMax = "100"))
+	float ComfortDropBelowWater = 40.f;
+
+	/** How fast comfort rises while resting, or falls in bad weather. */
 	UPROPERTY(EditAnywhere, Category = "CivSim|Survival|Rates", meta = (ClampMin = "0"))
 	float ComfortAdjustPerSecond = 2.f;
+
+	/** Health restored per second when food, water, and comfort are high enough. */
+	UPROPERTY(EditAnywhere, Category = "CivSim|Survival|Rates", meta = (ClampMin = "0"))
+	float HealthRecoveryPerSecond = 1.f;
+    /** Food spent per second while health is healing. */
+    UPROPERTY(EditAnywhere, Category = "CivSim|Survival|Recovery", meta = (ClampMin = "0"))
+	float FoodCostWhileHealingPerSecond = 2.f;
+
+	/** Water spent per second while health is healing. */
+	UPROPERTY(EditAnywhere, Category = "CivSim|Survival|Recovery", meta = (ClampMin = "0"))
+	float WaterCostWhileHealingPerSecond = 1.5f;
+
+	UPROPERTY(EditAnywhere, Category = "CivSim|Survival|Recovery", meta = (ClampMin = "0", ClampMax = "100"))
+	float HealthRecoverMinFood = 60.f;
+
+	UPROPERTY(EditAnywhere, Category = "CivSim|Survival|Recovery", meta = (ClampMin = "0", ClampMax = "100"))
+	float HealthRecoverMinWater = 40.f;
+
+	UPROPERTY(EditAnywhere, Category = "CivSim|Survival|Recovery", meta = (ClampMin = "0", ClampMax = "100"))
+	float HealthRecoverMinComfort = 20.f;
+
+	UPROPERTY(EditAnywhere, Category = "CivSim|Survival|Recovery", meta = (ClampMin = "0", ClampMax = "100"))
+	float ComfortRecoverMinFood = 30.f;
+
+	UPROPERTY(EditAnywhere, Category = "CivSim|Survival|Recovery", meta = (ClampMin = "0", ClampMax = "100"))
+	float ComfortRecoverMinWater = 20.f;
 
 	UPROPERTY(EditAnywhere, Category = "CivSim|Survival|Damage", meta = (ClampMin = "0"))
 	float StarvationDamagePerSecond = 1.f;
@@ -155,10 +210,20 @@ protected:
 	float AmbientTemperature = 20.f;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "CivSim|Survival|Temperature")
-	EComfortState ComfortState = EComfortState::Comfortable;
+	EComfortState ComfortState = EComfortState::Cold;
+
+	/** Set by sleep later. Sleeping is one way comfort can rise. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "CivSim|Survival|Recovery")
+	bool bIsSleeping = false;
+
+	/** Set by clothing later. Being dressed is one way comfort can rise. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "CivSim|Survival|Recovery")
+	bool bIsDressed = false;
 
 private:
 	float ClampNeed(float Value) const;
 	void ApplyNeeds(float DeltaTime);
+	bool CanRecoverHealth() const;
+	bool CanRecoverComfort() const;
 	void BroadcastIfChanged(float PreviousHealth, float PreviousFood, float PreviousWater, float PreviousComfort);
 };

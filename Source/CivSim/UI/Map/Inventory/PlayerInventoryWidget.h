@@ -24,6 +24,7 @@ public:
 	void SetInventory(UInventoryComponent* InInventory);
 	void SetStorageInventory(UInventoryComponent* InStorage);
 	void DepositResource(UResourceDefinition* Resource);
+	void WithdrawResource(UResourceDefinition* Resource);
 	void ConsumeResource(UResourceDefinition* Resource);
 	void Refresh();
 
@@ -121,14 +122,14 @@ private:
 	static constexpr float SlotHeight = 104.f;
 };
 
-/** Slot button that deposits its resource into the open storage. */
+/** Slot button that moves its resource into or out of storage. */
 UCLASS()
 class CIVSIM_API UInventorySlotButton : public UButton
 {
 	GENERATED_BODY()
 
 public:
-	void Configure(UResourceDefinition* InResource, UPlayerInventoryWidget* InOwner);
+	void Configure(UResourceDefinition* InResource, UPlayerInventoryWidget* InOwner, bool bInWithdraw = false);
 
 private:
 	UFUNCTION()
@@ -139,6 +140,8 @@ private:
 
 	UPROPERTY()
 	TObjectPtr<UPlayerInventoryWidget> OwnerWidget;
+
+	bool bWithdraw = false;
 };
 
 /** Small button under a consumable item icon. Uses one unit. */

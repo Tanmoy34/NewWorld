@@ -136,7 +136,7 @@ void UPlayerInventoryWidget::NativeOnInitialized()
 	StoreHint = MakeText(
 		Tree,
 		TEXT("StoreHint"),
-		TEXT("Click an item to store it"),
+		TEXT("Click your item to store it. Click storage to take it back."),
 		13,
 		FLinearColor(0.78f, 0.9f, 0.55f));
 	StoreHint->SetVisibility(ESlateVisibility::Collapsed);
@@ -392,6 +392,27 @@ void UPlayerInventoryWidget::DepositResource(UResourceDefinition* Resource)
 	Inventory->RemoveResource(Resource, Moved);
 }
 
+void UPlayerInventoryWidget::WithdrawResource(UResourceDefinition* Resource)
+{
+	if (!Inventory || !StorageInventory || !IsValid(Resource))
+	{
+		return;
+	}
+
+	const int32 Stored = StorageInventory->GetResourceQuantity(Resource);
+	const int32 Moved = Inventory->AddResource(Resource, Stored);
+	if (Moved <= 0)
+	{
+		if (GEngine)
+		{
+			GEngine->AddOnScreenDebugMessage(-1, 2.f, FColor::Red, TEXT("Inventory full"));
+		}
+		return;
+	}
+
+	StorageInventory->RemoveResource(Resource, Moved);
+}
+
 void UPlayerInventoryWidget::ConsumeResource(UResourceDefinition* Resource)
 {
 	if (!Inventory || !Survival || !IsValid(Resource) || !Resource->bIsConsumable)
@@ -571,7 +592,7 @@ void UPlayerInventoryWidget::RefreshStorage()
 		return !IsValid(Stack.Resource) || Stack.Quantity <= 0;
 	});
 
-	FillGrid(StorageGrid, Stacks, false);
+	FillGrid(StorageGrid, Stacks, true);
 }
 
 void UPlayerInventoryWidget::FillGrid(UUniformGridPanel* Grid, const TArray<FItemStack>& Stacks, bool bDepositOnClick)
@@ -623,12 +644,14 @@ void UPlayerInventoryWidget::FillGrid(UUniformGridPanel* Grid, const TArray<FIte
 		SlotSizeBox->SetContent(SlotRoot);
 
 		UContentWidget* SlotContent = nullptr;
-		if (bFilled && bDepositOnClick)
+		const bool bWithdraw = bFilled && bDepositOnClick && Grid == StorageGrid;
+		const bool bDeposit = bFilled && bDepositOnClick && Grid == SlotGrid;
+		if (bDeposit || bWithdraw)
 		{
 			UInventorySlotButton* SlotButton = Tree->ConstructWidget<UInventorySlotButton>(
 				UInventorySlotButton::StaticClass(),
 				*FString::Printf(TEXT("%s_Button_%d"), *Prefix, Index));
-			SlotButton->Configure(Stacks[Index].Resource, this);
+			SlotButton->Configure(Stacks[Index].Resource, this, bWithdraw);
 			SlotButton->SetBackgroundColor(FLinearColor(0.14f, 0.15f, 0.13f, 1.f));
 			SlotContent = SlotButton;
 		}
@@ -737,19 +760,28 @@ void UPlayerInventoryWidget::FillGrid(UUniformGridPanel* Grid, const TArray<FIte
 	}
 }
 
-void UInventorySlotButton::Configure(UResourceDefinition* InResource, UPlayerInventoryWidget* InOwner)
+void UInventorySlotButton::Configure(UResourceDefinition* InResource, UPlayerInventoryWidget* InOwner, bool bInWithdraw)
 {
 	Resource = InResource;
 	OwnerWidget = InOwner;
+	bWithdraw = bInWithdraw;
 	OnClicked.AddUniqueDynamic(this, &UInventorySlotButton::HandleClicked);
 }
 
 void UInventorySlotButton::HandleClicked()
 {
-	if (OwnerWidget && Resource)
+	if (!OwnerWidget || !Resource)
 	{
-		OwnerWidget->DepositResource(Resource);
+		return;
 	}
+
+	if (bWithdraw)
+	{
+		OwnerWidget->WithdrawResource(Resource);
+		return;
+	}
+
+	OwnerWidget->DepositResource(Resource);
 }
 
 void UInventoryConsumeButton::Configure(UResourceDefinition* InResource, UPlayerInventoryWidget* InOwner)
