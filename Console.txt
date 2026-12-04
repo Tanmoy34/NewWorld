@@ -1,0 +1,8 @@
+Build
+c:\Tanmoy\Experiment\CivSim\Scripts\0_SetupAndBuild.bat
+Genarate Vissual Sudio
+c:\Tanmoy\Experiment\CivSim\Scripts\1_GenerateProjectFiles.bat
+Play standalone
+c:\Tanmoy\Experiment\CivSim\Scripts\3_PlayStandalone.bat
+
+c:\Tanmoy\Experiment\CivSim\Scripts\0_SetupAndBuild.bat

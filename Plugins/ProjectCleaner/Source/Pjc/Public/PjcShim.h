@@ -1,0 +1,91 @@
+// Copyright Ashot Barkhudaryan. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "AssetRegistry/AssetData.h"
+#include "Styling/SlateColor.h"
+#include "Runtime/Launch/Resources/Version.h"
+#include "Settings/ContentBrowserSettings.h"
+
+class FTabManager;
+enum class EPjcToolbarLocation : uint8;
+class FMultiBox;
+struct FARFilter;
+
+#if ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION >= 1
+#include "Styling/AppStyle.h"
+#else
+#include "EditorStyleSet.h"
+#endif
+
+// This is compatibility layer for handling different engine api versions
+namespace PjcShim
+{
+	const ISlateStyle& GetStyle();
+	const FSlateBrush* GetBrush(const FName PropertyName, const ANSICHAR* Specifier = nullptr);
+	FSlateColor GetSlateColor(const FName PropertyName, const ANSICHAR* Specifier = nullptr);
+
+	FName GetLevelEditorToolBarName(const EPjcToolbarLocation Location);
+	TSet<FName> GetCachedEmptyPackages();
+	FAssetPackageData GetAssetPackageData(const FName PackageName);
+	FString GetPathExternalActors();
+	FString GetPathExternalObjects();
+	// one file per actor folder names (World Partition and OFPA levels)
+	FString GetExternalActorsFolderName();
+	FString GetExternalObjectsFolderName();
+
+	void SetTabManagerMenuMultiBox(const TSharedPtr<FTabManager>& InTabManager, const TSharedRef<FMultiBox>& InMultiBox);
+
+	void AddFilterClass(FARFilter& InFilter, const UClass* InClass);
+	void AddFilterObjectPath(FARFilter& InFilter, const FAssetData& InAssetData);
+	void ReserveFilterObjectPaths(FARFilter& InFilter, const int32 InNum);
+	bool HasFilterObjectPaths(const FARFilter& InFilter);
+	FName GetAssetClassName(const FAssetData& InAssetData);
+	FName GetClassName(const UClass* InClass);
+	FName GetClassNameFromObjectPath(const FString& InClassObjectPath);
+
+	FAssetData GetAssetByObjectPath(const FString& InObjectPath);
+	bool DoesPackageExist(const FString& InPackageName, FString* OutFilename);
+	/** Waits for async asset compilation (UE5: textures, meshes, animations, ...) and shader jobs, they hold loaded assets */
+	void FinishAssetCompilation();
+	void GetDerivedClassNames(const TArray<FName>& ClassNames, const TSet<FName>& ExcludedClassNames, TSet<FName>& OutDerivedClassNames);
+	void OpenAssetEditor(const FAssetData& InAssetData);
+	FString GetObjectPathString(const FAssetData& InAssetData);
+
+	bool IsAssetManagerValid();
+	EAppReturnType::Type ShowDialog(const FText& Title, const FText& Message, const EAppMsgType::Type MessageType);
+
+	/** Writes object config to project default config file (e.g. Config/DefaultEditor.ini) */
+	void UpdateDefaultConfigFile(UObject* InObject);
+
+	bool LoadAssetsIfNeeded(const TArray<FString>& ObjectPaths, TArray<UObject*>& LoadedObjects, bool bAllowedToPromptToLoad, bool bLoadRedirects);
+
+	// UE5.5 EAllowShrinking Deprecations
+	template<typename ArrayType>
+	auto PopArray(ArrayType& InArray) {
+#if ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION >= 5
+		return InArray.Pop(EAllowShrinking::No);
+#else
+		return InArray.Pop(false);
+#endif
+	}
+
+	template<typename ArrayType, typename Predicate>
+	void RemoveAllSwapArray(ArrayType& InArray, Predicate Pred) {
+#if ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION >= 5
+		InArray.RemoveAllSwap(Pred, EAllowShrinking::No);
+#else
+		InArray.RemoveAllSwap(Pred, false);
+#endif
+	}
+
+	inline void LeftInlineString(FString& InString, const int32 Count) {
+#if ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION >= 5
+		InString.LeftInline(Count, EAllowShrinking::No);
+#else
+		InString.LeftInline(Count, false);
+#endif
+	}
+
+}	// namespace PjcShim
