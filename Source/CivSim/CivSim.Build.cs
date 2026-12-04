@@ -23,7 +23,9 @@ public class CivSim : ModuleRules
 			"DeveloperSettings"
 		});
 
-		PrivateDependencyModuleNames.AddRange(new string[] { });
+		PrivateDependencyModuleNames.AddRange(new string[] {
+			"SlateCore"
+		});
 
 		// Flat module layout (no Public/Private): keep nested sources findable.
 		PublicIncludePaths.Add(ModuleDirectory);

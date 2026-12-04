@@ -49,6 +49,11 @@ public:
 	UFUNCTION(BlueprintPure, Category = "CivSim|Resource Node")
 	UResourceDefinition* GetResource() const { return Resource; }
 
+	UFUNCTION(BlueprintPure, Category = "CivSim|Resource Node")
+	bool IsConsumable() const { return bIsConsumable; }
+	
+	
+
 	UPROPERTY(BlueprintAssignable, Category = "CivSim|Resource Node")
 	FResourceNodeHarvestedSignature OnHarvested;
 
@@ -74,6 +79,9 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "CivSim|Resource Node",
 		meta = (ClampMin = "1"))
 	int32 YieldPerHarvest = 10;
+	/** When true, harvesting feeds the harvester instead of filling an inventory. Amounts come from the resource. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "CivSim|Resource Node")
+	bool bIsConsumable = false;
 
 	/** When true, the node refills over time after being depleted. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "CivSim|Resource Node|Regrow")
@@ -90,10 +98,10 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "CivSim|Resource Node")
 	TObjectPtr<UStaticMeshComponent> MeshComponent;
 
-	/** Hook for subclasses/Blueprints to swap meshes as the node depletes. */
+	/** Hides the mesh once depleted and shows it again after a regrow. */
 	UFUNCTION(BlueprintNativeEvent, Category = "CivSim|Resource Node")
 	void UpdateVisualState();
-	virtual void UpdateVisualState_Implementation() {}
+	virtual void UpdateVisualState_Implementation();
 
 private:
 	void Deplete();

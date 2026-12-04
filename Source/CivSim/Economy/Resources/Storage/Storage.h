@@ -16,9 +16,12 @@ class CIVSIM_API AStorage : public AActor
 public:
 	AStorage();
 
-	/** Called when a player interacts with this storage. Prints to screen for now. */
+	/** Opens this storage so the player can move items into it. */
 	UFUNCTION(BlueprintCallable, Category = "CivSim|Storage")
 	void Interact(AActor* Interactor);
+
+	UFUNCTION(BlueprintPure, Category = "CivSim|Storage")
+	UInventoryComponent* GetInventory() const { return Inventory; }
 
 protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "CivSim|Storage")

@@ -5,6 +5,7 @@
 #include "ResourceDefinition.generated.h"
 
 class UStaticMesh;
+class USurvivalComponent;
 class UTexture2D;
 
 /**
@@ -46,4 +47,21 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Resource|Inventory",
 		meta = (ClampMin = "0.0"))
 	float UnitWeight = 1.f;
+
+	/** When true, the inventory shows a Consume button for this resource. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Resource")
+	bool bIsConsumable = false;
+
+	/** Food points restored by one unit. Zero leaves food unchanged. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Resource|Consumable",
+		meta = (ClampMin = "0.0", EditCondition = "bIsConsumable"))
+	float FoodPerUnit = 0.f;
+
+	/** Water points restored by one unit. Zero leaves water unchanged. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Resource|Consumable",
+		meta = (ClampMin = "0.0", EditCondition = "bIsConsumable"))
+	float WaterPerUnit = 0.f;
+
+	/** Applies this resource's food and water for the given number of units. */
+	void ApplyConsumption(USurvivalComponent* Survival, int32 Units) const;
 };

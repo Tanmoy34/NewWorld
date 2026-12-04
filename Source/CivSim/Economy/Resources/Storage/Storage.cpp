@@ -2,7 +2,7 @@
 
 #include "Components/StaticMeshComponent.h"
 #include "Economy/Resources/InventoryComponent.h"
-#include "Engine/Engine.h"
+#include "UI/Map/Inventory/PlayerInventorySubsystem.h"
 
 AStorage::AStorage()
 {
@@ -12,16 +12,22 @@ AStorage::AStorage()
 	SetRootComponent(MeshComponent);
 
 	Inventory = CreateDefaultSubobject<UInventoryComponent>(TEXT("Inventory"));
+	Inventory->SetMaxWeight(200.f);
+
+	MeshComponent->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+	MeshComponent->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
 }
 
 void AStorage::Interact(AActor* Interactor)
 {
-	if (GEngine)
+	UWorld* World = GetWorld();
+	if (!World || !Inventory)
 	{
-		GEngine->AddOnScreenDebugMessage(
-			-1,
-			3.f,
-			FColor::Green,
-			FString::Printf(TEXT("Player interacted with storage: %s"), *GetName()));
+		return;
+	}
+
+	if (UPlayerInventorySubsystem* InventoryScreen = World->GetSubsystem<UPlayerInventorySubsystem>())
+	{
+		InventoryScreen->OpenStorage(Inventory);
 	}
 }
