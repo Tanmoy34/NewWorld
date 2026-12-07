@@ -4,9 +4,6 @@
 #include "Components/ActorComponent.h"
 #include "SurvivalComponent.generated.h"
 
-class UInventoryComponent;
-class UResourceDefinition;
-
 UENUM(BlueprintType)
 enum class EComfortState : uint8
 {
@@ -35,14 +32,6 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "CivSim|Survival")
 	void Drink(float Amount);
-
-	/** Eat one unit from the owner's inventory. Returns false if none is available. */
-	UFUNCTION(BlueprintCallable, Category = "CivSim|Survival")
-	bool ConsumeFoodFromInventory();
-
-	/** Drink one unit from the owner's inventory. Returns false if none is available. */
-	UFUNCTION(BlueprintCallable, Category = "CivSim|Survival")
-	bool ConsumeWaterFromInventory();
 
 	/** World temperature in Celsius. Seasons and campfires write this. */
 	UFUNCTION(BlueprintCallable, Category = "CivSim|Survival")
@@ -191,20 +180,6 @@ protected:
 	/** Degrees of error that drive comfort all the way to 0. */
 	UPROPERTY(EditAnywhere, Category = "CivSim|Survival|Temperature", meta = (ClampMin = "1"))
 	float SevereTemperatureDelta = 25.f;
-
-	UPROPERTY(EditAnywhere, Category = "CivSim|Survival|Items")
-	TObjectPtr<UResourceDefinition> FoodItem;
-
-	UPROPERTY(EditAnywhere, Category = "CivSim|Survival|Items")
-	TObjectPtr<UResourceDefinition> WaterItem;
-
-	/** Food points restored by one inventory unit. */
-	UPROPERTY(EditAnywhere, Category = "CivSim|Survival|Items", meta = (ClampMin = "0"))
-	float FoodPerItem = 25.f;
-
-	/** Water points restored by one inventory unit. */
-	UPROPERTY(EditAnywhere, Category = "CivSim|Survival|Items", meta = (ClampMin = "0"))
-	float WaterPerItem = 30.f;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "CivSim|Survival|Temperature")
 	float AmbientTemperature = 20.f;

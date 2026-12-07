@@ -1,7 +1,5 @@
 #include "Component/Survival/SurvivalComponent.h"
 
-#include "Economy/Resources/InventoryComponent.h"
-#include "Economy/Resources/ResourceDefinition.h"
 #include "GameFramework/Actor.h"
 
 USurvivalComponent::USurvivalComponent()
@@ -76,40 +74,6 @@ void USurvivalComponent::Drink(float Amount)
 	{
 		OnSurvivalChanged.Broadcast();
 	}
-}
-
-bool USurvivalComponent::ConsumeFoodFromInventory()
-{
-	UInventoryComponent* Inventory = GetOwner() ? GetOwner()->FindComponentByClass<UInventoryComponent>() : nullptr;
-	if (!Inventory || !FoodItem || !Inventory->HasResource(FoodItem, 1))
-	{
-		return false;
-	}
-
-	if (Inventory->RemoveResource(FoodItem, 1) <= 0)
-	{
-		return false;
-	}
-
-	Eat(FoodPerItem);
-	return true;
-}
-
-bool USurvivalComponent::ConsumeWaterFromInventory()
-{
-	UInventoryComponent* Inventory = GetOwner() ? GetOwner()->FindComponentByClass<UInventoryComponent>() : nullptr;
-	if (!Inventory || !WaterItem || !Inventory->HasResource(WaterItem, 1))
-	{
-		return false;
-	}
-
-	if (Inventory->RemoveResource(WaterItem, 1) <= 0)
-	{
-		return false;
-	}
-
-	Drink(WaterPerItem);
-	return true;
 }
 
 void USurvivalComponent::SetAmbientTemperature(float Celsius)

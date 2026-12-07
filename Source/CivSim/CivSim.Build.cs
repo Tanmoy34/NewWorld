@@ -24,7 +24,8 @@ public class CivSim : ModuleRules
 		});
 
 		PrivateDependencyModuleNames.AddRange(new string[] {
-			"SlateCore"
+			"SlateCore",
+			"AssetRegistry"
 		});
 
 		// Flat module layout (no Public/Private): keep nested sources findable.
