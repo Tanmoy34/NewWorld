@@ -30,6 +30,5 @@ public class CivSim : ModuleRules
 
 		// Flat module layout (no Public/Private): keep nested sources findable.
 		PublicIncludePaths.Add(ModuleDirectory);
-		PrivateIncludePaths.Add(System.IO.Path.Combine(ModuleDirectory, "UI", "Map"));
 	}
 }

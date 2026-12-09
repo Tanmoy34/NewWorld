@@ -1,11 +1,25 @@
 #include "Component/Inventory/InventoryComponent.h"
 
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "CivSim.h"
 #include "Engine/DataAsset.h"
 #include "Engine/Engine.h"
+#include "EnhancedInputComponent.h"
 #include "GameFramework/Actor.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "GameFramework/Pawn.h"
+#include "GameFramework/PlayerController.h"
+#include "InputAction.h"
+#include "TimerManager.h"
 #include "UObject/SoftObjectPtr.h"
 #include "UObject/UnrealType.h"
+
+namespace
+{
+	/** Possession can land after BeginPlay, so auto-binding retries for a short while. */
+	constexpr int32 MaxInventoryBindAttempts = 20;
+	constexpr float InventoryBindRetryInterval = 0.1f;
+}
 
 namespace InventoryComponentPrivate
 {
@@ -102,7 +116,226 @@ namespace InventoryComponentPrivate
 
 UInventoryComponent::UInventoryComponent()
 {
-	PrimaryComponentTick.bCanEverTick = false;
+	PrimaryComponentTick.bCanEverTick = true;
+	PrimaryComponentTick.bStartWithTickEnabled = false;
+	// Click-to-move writes a requested velocity during input, before movement simulates.
+	// Ticking first lets the lock clear that request on the same frame.
+	PrimaryComponentTick.TickGroup = TG_PrePhysics;
+}
+
+void UInventoryComponent::BeginPlay()
+{
+	Super::BeginPlay();
+
+	// Only a player pawn drives the Tab screen. On storage or other owners this is a no-op.
+	if (!Cast<APawn>(GetOwner()))
+	{
+		return;
+	}
+
+	if (!OpenAction)
+	{
+		OpenAction = LoadObject<UInputAction>(nullptr, TEXT("/Game/TopDown/MY_staff/INput/AI_Player_inventory_open.AI_Player_inventory_open"));
+	}
+
+	if (!OpenAction)
+	{
+		UE_LOG(LogCivSim, Warning,
+			TEXT("InventoryComponent on %s has no Open Action. Assign AI_Player_inventory_open on the component."),
+			*GetNameSafe(GetOwner()));
+		return;
+	}
+
+	if (!TryBindOpenAction())
+	{
+		GetWorld()->GetTimerManager().SetTimer(
+			BindRetryHandle,
+			FTimerDelegate::CreateWeakLambda(this, [this]()
+			{
+				if (TryBindOpenAction() || ++BindAttempts >= MaxInventoryBindAttempts)
+				{
+					GetWorld()->GetTimerManager().ClearTimer(BindRetryHandle);
+					if (!bOpenActionBound)
+					{
+						UE_LOG(LogCivSim, Warning,
+							TEXT("InventoryComponent on %s could not bind AI_Player_inventory_open. Add the component to the possessed pawn."),
+							*GetNameSafe(GetOwner()));
+					}
+				}
+			}),
+			InventoryBindRetryInterval,
+			true);
+	}
+}
+
+void UInventoryComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(BindRetryHandle);
+	}
+
+	if (bInventoryOpen)
+	{
+		ReleaseMovementLock();
+		bInventoryOpen = false;
+	}
+
+	Super::EndPlay(EndPlayReason);
+}
+
+void UInventoryComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
+{
+	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+
+	if (bInventoryOpen)
+	{
+		ApplyMovementLock();
+	}
+}
+
+void UInventoryComponent::SetInventoryOpen(bool bOpen)
+{
+	if (bInventoryOpen == bOpen)
+	{
+		return;
+	}
+
+	bInventoryOpen = bOpen;
+	if (bInventoryOpen)
+	{
+		ApplyMovementLock();
+		SetComponentTickEnabled(true);
+	}
+	else
+	{
+		SetComponentTickEnabled(false);
+		ReleaseMovementLock();
+	}
+
+	OnInventoryOpenChanged.Broadcast(bInventoryOpen);
+}
+
+void UInventoryComponent::ToggleInventory()
+{
+	SetInventoryOpen(!bInventoryOpen);
+}
+
+bool UInventoryComponent::TryBindOpenAction()
+{
+	if (bOpenActionBound)
+	{
+		return true;
+	}
+
+	APawn* OwningPawn = Cast<APawn>(GetOwner());
+	if (!OwningPawn || !OpenAction)
+	{
+		return false;
+	}
+
+	UEnhancedInputComponent* EnhancedInput = Cast<UEnhancedInputComponent>(OwningPawn->InputComponent);
+	if (!EnhancedInput)
+	{
+		if (const APlayerController* Controller = Cast<APlayerController>(OwningPawn->GetController()))
+		{
+			EnhancedInput = Cast<UEnhancedInputComponent>(Controller->InputComponent);
+		}
+	}
+
+	if (!EnhancedInput)
+	{
+		return false;
+	}
+
+	// Started fires once per press. The action has no triggers of its own, so Triggered
+	// would repeat for the whole time Tab is held and open and close on the same press.
+	EnhancedInput->BindActionValueLambda(OpenAction, ETriggerEvent::Started,
+		[this](const FInputActionValue&)
+		{
+			HandleOpenAction();
+		});
+	bOpenActionBound = true;
+	return true;
+}
+
+void UInventoryComponent::HandleOpenAction()
+{
+	ToggleInventory();
+}
+
+void UInventoryComponent::ApplyMovementLock()
+{
+	APawn* Pawn = Cast<APawn>(GetOwner());
+	if (!Pawn)
+	{
+		return;
+	}
+
+	if (AController* Controller = Pawn->GetController())
+	{
+		// Drops a click-to-move path so it cannot resume the moment the screen closes.
+		Controller->StopMovement();
+
+		if (APlayerController* PlayerController = Cast<APlayerController>(Controller))
+		{
+			if (!bMoveInputIgnored)
+			{
+				PlayerController->SetIgnoreMoveInput(true);
+				bMoveInputIgnored = true;
+			}
+		}
+	}
+
+	if (UCharacterMovementComponent* Movement = Pawn->FindComponentByClass<UCharacterMovementComponent>())
+	{
+		if (!bWalkSpeedSaved)
+		{
+			SavedMaxWalkSpeed = Movement->MaxWalkSpeed;
+			bWalkSpeedSaved = true;
+		}
+
+		// Path following applies its requested velocity through MaxWalkSpeed, so 0 holds
+		// the pawn even when a destination click arrives while the screen is open.
+		Movement->MaxWalkSpeed = 0.f;
+		Movement->StopMovementImmediately();
+		Movement->Velocity = FVector::ZeroVector;
+	}
+}
+
+void UInventoryComponent::ReleaseMovementLock()
+{
+	APawn* Pawn = Cast<APawn>(GetOwner());
+	if (!Pawn)
+	{
+		bMoveInputIgnored = false;
+		bWalkSpeedSaved = false;
+		return;
+	}
+
+	if (AController* Controller = Pawn->GetController())
+	{
+		Controller->StopMovement();
+
+		if (bMoveInputIgnored)
+		{
+			if (APlayerController* PlayerController = Cast<APlayerController>(Controller))
+			{
+				PlayerController->SetIgnoreMoveInput(false);
+			}
+			bMoveInputIgnored = false;
+		}
+	}
+
+	if (UCharacterMovementComponent* Movement = Pawn->FindComponentByClass<UCharacterMovementComponent>())
+	{
+		if (bWalkSpeedSaved)
+		{
+			Movement->MaxWalkSpeed = SavedMaxWalkSpeed;
+			bWalkSpeedSaved = false;
+		}
+		Movement->StopMovementImmediately();
+	}
 }
 
 int32 UInventoryComponent::AddFromResourceActor(AActor* ResourceActor)
@@ -447,6 +680,26 @@ int32 UInventoryComponent::GetItemQuantity(const UDataAsset* Resource) const
 bool UInventoryComponent::HasItem(const UDataAsset* Resource, int32 Quantity) const
 {
 	return GetItemQuantity(Resource) >= FMath::Max(1, Quantity);
+}
+
+UObject* UInventoryComponent::GetTypedStackResource(
+	const FInventoryItemStack& Stack,
+	TSubclassOf<UDataAsset> ResourceClass,
+	int32& Quantity) const
+{
+	Quantity = Stack.Quantity;
+
+	if (!IsValid(Stack.Resource))
+	{
+		return nullptr;
+	}
+
+	if (ResourceClass && !Stack.Resource->IsA(ResourceClass))
+	{
+		return nullptr;
+	}
+
+	return Stack.Resource;
 }
 
 TArray<FInventoryItemStack> UInventoryComponent::GetItems() const

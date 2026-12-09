@@ -7,6 +7,7 @@
 
 class UDataAsset;
 class AActor;
+class UInputAction;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(
 	FInventoryChangedSignature,
@@ -15,6 +16,9 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(
 	int32, NewQuantity);
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FInventoryResetSignature);
+
+/** Fires when Tab (AI_Player_inventory_open) opens or closes the inventory screen. */
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FInventoryOpenChangedSignature, bool, bIsOpen);
 
 /**
  * Stackable inventory for the player.
@@ -68,8 +72,49 @@ public:
 	UFUNCTION(BlueprintPure, Category = "CivSim|Inventory")
 	TArray<FInventoryItemStack> GetItems() const;
 
+	/**
+	 * Use this instead of Break Inventory Item Stack.
+	 * Set Resource Class to DA_ResourceDefinition. The Resource output pin
+	 * then becomes that type, so it can go straight into Setup Slot.
+	 * Break shows "Data Asset" because C++ cannot store a Blueprint-only class.
+	 */
+	UFUNCTION(BlueprintPure, Category = "CivSim|Inventory", meta = (DeterminesOutputType = "ResourceClass"))
+	UObject* GetTypedStackResource(
+		const FInventoryItemStack& Stack,
+		TSubclassOf<UDataAsset> ResourceClass,
+		int32& Quantity) const;
+
 	UFUNCTION(BlueprintCallable, Category = "CivSim|Inventory")
 	void DebugPrintInventory() const;
+
+	// --- Inventory screen (Tab) -------------------------------------------------
+	//
+	// Bind On Inventory Open Changed in the character Event Graph: true means
+	// create and show WBP_PlayerScreen, false means remove it. While open the pawn
+	// cannot move; the same key closes it and restores movement. Closing from a
+	// button should call Set Inventory Open (false) so the lock is released too.
+
+	/** True when the screen just opened, false when it just closed. */
+	UPROPERTY(BlueprintAssignable, Category = "CivSim|Inventory Screen")
+	FInventoryOpenChangedSignature OnInventoryOpenChanged;
+
+	/** Opens or closes the inventory. Does nothing when already in that state. */
+	UFUNCTION(BlueprintCallable, Category = "CivSim|Inventory Screen")
+	void SetInventoryOpen(bool bOpen);
+
+	/** Opens the inventory when closed, and closes it when open. */
+	UFUNCTION(BlueprintCallable, Category = "CivSim|Inventory Screen")
+	void ToggleInventory();
+
+	UFUNCTION(BlueprintPure, Category = "CivSim|Inventory Screen")
+	bool IsInventoryOpen() const { return bInventoryOpen; }
+
+	/**
+	 * Action mapped to Tab in IMC_Default. Left empty, the component loads
+	 * AI_Player_inventory_open from Content/TopDown/MY_staff/INput.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "CivSim|Inventory Screen")
+	TObjectPtr<UInputAction> OpenAction;
 
 	/** Soft cap per stack row. 0 = unlimited. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CivSim|Inventory", meta = (ClampMin = "0"))
@@ -86,6 +131,10 @@ public:
 	FInventoryResetSignature OnInventoryReset;
 
 protected:
+	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
+
 	/** Live contents. Use Get Items in Blueprint, or call Debug Print Inventory. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "CivSim|Inventory")
 	TArray<FInventoryItemStack> Items;
@@ -98,4 +147,19 @@ private:
 	UDataAsset* FindResourceDAByActorName(const AActor* ResourceActor) const;
 
 	int32 ResolveMaxStack(const UDataAsset* Resource) const;
+
+	// --- Inventory screen (Tab) internals ---
+	bool TryBindOpenAction();
+	void HandleOpenAction();
+	void ApplyMovementLock();
+	void ReleaseMovementLock();
+
+	bool bInventoryOpen = false;
+	bool bOpenActionBound = false;
+	bool bMoveInputIgnored = false;
+	bool bWalkSpeedSaved = false;
+	float SavedMaxWalkSpeed = 0.f;
+
+	int32 BindAttempts = 0;
+	FTimerHandle BindRetryHandle;
 };
