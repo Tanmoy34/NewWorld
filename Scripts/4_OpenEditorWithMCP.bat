@@ -6,7 +6,7 @@ echo ========================================
 echo  Open Unreal Editor + start MCP server
 echo ========================================
 echo Project: %UPROJECT%
-echo MCP:     http://127.0.0.1:8000/mcp
+echo MCP:     http://127.0.0.1:8010/mcp
 echo.
 
 if not exist "%EDITOR%" (
@@ -15,6 +15,6 @@ if not exist "%EDITOR%" (
   exit /b 1
 )
 
-start "" "%EDITOR%" "%UPROJECT%" -ModelContextProtocolStartServer -log
-echo Editor launching. Wait until MCP is listening on port 8000, then reload MCP in Cursor.
+start "" "%EDITOR%" "%UPROJECT%" -ModelContextProtocolStartServer -ModelContextProtocolPort=8010 -log
+echo Editor launching. Wait until MCP is listening on port 8010, then reload MCP in Cursor.
 exit /b 0

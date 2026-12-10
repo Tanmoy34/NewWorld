@@ -690,9 +690,169 @@ void UInventoryComponent::ClearInventory()
 	OnInventoryContentsChanged.Broadcast();
 }
 
+bool UInventoryComponent::IsResourceAllowed(const UDataAsset* Resource) const
+{
+	if (!IsValid(Resource))
+	{
+		return false;
+	}
+
+	if (!bUseResourceFilter)
+	{
+		return true;
+	}
+
+	return AllowedResources.Contains(Resource);
+}
+
+void UInventoryComponent::SetAllowedResources(const TArray<UDataAsset*>& InAllowedResources, bool bEnableFilter)
+{
+	AllowedResources.Reset(InAllowedResources.Num());
+	for (UDataAsset* Resource : InAllowedResources)
+	{
+		if (IsValid(Resource))
+		{
+			AllowedResources.AddUnique(Resource);
+		}
+	}
+
+	bUseResourceFilter = bEnableFilter;
+}
+
+void UInventoryComponent::ClearResourceFilter()
+{
+	AllowedResources.Reset();
+	bUseResourceFilter = false;
+}
+
+bool UInventoryComponent::CanFitAllItems(const TArray<FInventoryItemStack>& StacksToTest) const
+{
+	// Merge duplicates first: two rows of the same resource must compete for the same space.
+	TArray<FInventoryItemStack> Needed;
+	for (const FInventoryItemStack& Stack : StacksToTest)
+	{
+		if (Stack.IsEmpty())
+		{
+			continue;
+		}
+
+		if (FInventoryItemStack* Existing = Needed.FindByPredicate(
+			[&Stack](const FInventoryItemStack& Other) { return Other.Resource == Stack.Resource; }))
+		{
+			Existing->Quantity += Stack.Quantity;
+		}
+		else
+		{
+			Needed.Add(FInventoryItemStack(Stack.Resource, Stack.Quantity));
+		}
+	}
+
+	if (Needed.Num() == 0)
+	{
+		return true;
+	}
+
+	// Simulate on a copy so the real contents are never touched.
+	TArray<FInventoryItemStack> Simulated = Items;
+
+	for (const FInventoryItemStack& Stack : Needed)
+	{
+		if (!IsResourceAllowed(Stack.Resource))
+		{
+			return false;
+		}
+
+		const int32 StackLimit = ResolveMaxStack(Stack.Resource);
+		int32 Remaining = Stack.Quantity;
+
+		if (StackLimit > 0)
+		{
+			for (FInventoryItemStack& Row : Simulated)
+			{
+				if (Row.Resource != Stack.Resource || Row.Quantity <= 0)
+				{
+					continue;
+				}
+
+				const int32 Room = FMath::Min(Remaining, FMath::Max(0, StackLimit - Row.Quantity));
+				Row.Quantity += Room;
+				Remaining -= Room;
+
+				if (Remaining <= 0)
+				{
+					break;
+				}
+			}
+		}
+		else
+		{
+			// Unlimited stack size: an existing row swallows the whole amount.
+			if (FInventoryItemStack* Row = Simulated.FindByPredicate(
+				[&Stack](const FInventoryItemStack& Other) { return Other.Resource == Stack.Resource && Other.Quantity > 0; }))
+			{
+				Row->Quantity += Remaining;
+				Remaining = 0;
+			}
+		}
+
+		while (Remaining > 0)
+		{
+			if (MaxSlots > 0 && Simulated.Num() >= MaxSlots)
+			{
+				return false;
+			}
+
+			const int32 ToAdd = StackLimit > 0 ? FMath::Min(Remaining, StackLimit) : Remaining;
+			Simulated.Add(FInventoryItemStack(Stack.Resource, ToAdd));
+			Remaining -= ToAdd;
+		}
+	}
+
+	return true;
+}
+
+bool UInventoryComponent::HasAllItems(const TArray<FInventoryItemStack>& RequiredStacks) const
+{
+	TArray<FInventoryItemStack> Needed;
+	for (const FInventoryItemStack& Stack : RequiredStacks)
+	{
+		if (Stack.IsEmpty())
+		{
+			continue;
+		}
+
+		if (FInventoryItemStack* Existing = Needed.FindByPredicate(
+			[&Stack](const FInventoryItemStack& Other) { return Other.Resource == Stack.Resource; }))
+		{
+			Existing->Quantity += Stack.Quantity;
+		}
+		else
+		{
+			Needed.Add(FInventoryItemStack(Stack.Resource, Stack.Quantity));
+		}
+	}
+
+	for (const FInventoryItemStack& Stack : Needed)
+	{
+		if (GetItemQuantity(Stack.Resource) < Stack.Quantity)
+		{
+			return false;
+		}
+	}
+
+	return true;
+}
+
 int32 UInventoryComponent::GetFreeSpaceFor(const UDataAsset* Resource) const
 {
 	if (!IsValid(Resource))
+	{
+		return 0;
+	}
+
+	// A filtered inventory reports no room at all, which makes Add Item and every
+	// transfer path reject the item without any extra checks at the call sites.
+	if (!IsResourceAllowed(Resource))
 	{
 		return 0;
 	}
@@ -737,6 +897,12 @@ bool UInventoryComponent::CanAccept(const UDataAsset* Resource, int32 Quantity) 
 int32 UInventoryComponent::TransferTo(UInventoryComponent* Target, UDataAsset* Resource, int32 Quantity)
 {
 	if (!IsValid(Target) || Target == this || !IsValid(Resource) || Quantity <= 0)
+	{
+		return 0;
+	}
+
+	// Output-only inventories refuse deposits, while production code can still Add Item.
+	if (!Target->CanReceiveTransfers())
 	{
 		return 0;
 	}

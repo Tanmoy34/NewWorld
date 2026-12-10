@@ -93,6 +93,59 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "CivSim|Transfer")
 	int32 TransferAllTo(UInventoryComponent* Target);
 
+	// --- Resource filter & transfer lock (production buildings) -----------------
+	//
+	// A production building's Input Inventory whitelists only the resources its recipe
+	// needs, and its Output Inventory refuses incoming transfers so players can only
+	// take from it while the Production Component still deposits crafted items.
+
+	/**
+	 * When true this inventory only accepts the resources listed in Allowed Resources.
+	 * When false (default) every resource is accepted, exactly as before.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CivSim|Inventory|Filter")
+	bool bUseResourceFilter = false;
+
+	/** Whitelist of resource data assets accepted while Use Resource Filter is true. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CivSim|Inventory|Filter")
+	TArray<TObjectPtr<UDataAsset>> AllowedResources;
+
+	/**
+	 * When false, Transfer To / Transfer Stack To / Transfer All To targeting this
+	 * inventory are rejected and return 0, so a player cannot drop items into an
+	 * output-only inventory. Add Item from C++/Blueprint still works.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CivSim|Transfer")
+	bool bAllowTransferIn = true;
+
+	/** False when Resource is invalid, or filtered out by Allowed Resources. */
+	UFUNCTION(BlueprintPure, Category = "CivSim|Inventory|Filter")
+	bool IsResourceAllowed(const UDataAsset* Resource) const;
+
+	/** Replaces the whitelist and turns the filter on (or off when bEnableFilter is false). */
+	UFUNCTION(BlueprintCallable, Category = "CivSim|Inventory|Filter")
+	void SetAllowedResources(const TArray<UDataAsset*>& InAllowedResources, bool bEnableFilter = true);
+
+	/** Empties the whitelist and accepts every resource again. */
+	UFUNCTION(BlueprintCallable, Category = "CivSim|Inventory|Filter")
+	void ClearResourceFilter();
+
+	/** True while this inventory accepts incoming transfers from other inventories. */
+	UFUNCTION(BlueprintPure, Category = "CivSim|Transfer")
+	bool CanReceiveTransfers() const { return bAllowTransferIn; }
+
+	/**
+	 * All-or-nothing space check: simulates inserting every stack at the same time and
+	 * returns true only when 100% of them fit. Use before a multi-output craft so a
+	 * recipe never half-deposits its products.
+	 */
+	UFUNCTION(BlueprintPure, Category = "CivSim|Inventory")
+	bool CanFitAllItems(const TArray<FInventoryItemStack>& StacksToTest) const;
+
+	/** True only when this inventory currently holds at least the quantity of every required stack. */
+	UFUNCTION(BlueprintPure, Category = "CivSim|Inventory")
+	bool HasAllItems(const TArray<FInventoryItemStack>& RequiredStacks) const;
+
 	UFUNCTION(BlueprintPure, Category = "CivSim|Inventory")
 	int32 GetItemQuantity(const UDataAsset* Resource) const;
 
