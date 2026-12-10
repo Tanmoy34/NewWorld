@@ -17,6 +17,9 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FInventoryResetSignature);
 
+/** Fires once after any change to the contents. Bind this to refresh a slot list. */
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FInventoryContentsChangedSignature);
+
 /** Fires when Tab (AI_Player_inventory_open) opens or closes the inventory screen. */
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FInventoryOpenChangedSignature, bool, bIsOpen);
 
@@ -62,6 +65,33 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "CivSim|Inventory")
 	void ClearInventory();
+
+	// --- Transfer (player <-> storage) ------------------------------------------
+	//
+	// Every function here moves items only after asking the target how much it can
+	// really take, so a full target never destroys the items left behind.
+
+	/** How many units of Resource would fit right now. Honours stack size and Max Slots. */
+	UFUNCTION(BlueprintPure, Category = "CivSim|Transfer")
+	int32 GetFreeSpaceFor(const UDataAsset* Resource) const;
+
+	UFUNCTION(BlueprintPure, Category = "CivSim|Transfer")
+	bool CanAccept(const UDataAsset* Resource, int32 Quantity = 1) const;
+
+	/** Moves up to Quantity of Resource into Target. Returns how many actually moved. */
+	UFUNCTION(BlueprintCallable, Category = "CivSim|Transfer")
+	int32 TransferTo(UInventoryComponent* Target, UDataAsset* Resource, int32 Quantity = 1);
+
+	/**
+	 * Moves one row of Get Items into Target. Stack Index is the index in that array.
+	 * Quantity <= 0 moves the whole row.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "CivSim|Transfer")
+	int32 TransferStackTo(UInventoryComponent* Target, int32 StackIndex, int32 Quantity = 0);
+
+	/** Deposit All / Take All. Returns the total number of units moved. */
+	UFUNCTION(BlueprintCallable, Category = "CivSim|Transfer")
+	int32 TransferAllTo(UInventoryComponent* Target);
 
 	UFUNCTION(BlueprintPure, Category = "CivSim|Inventory")
 	int32 GetItemQuantity(const UDataAsset* Resource) const;
@@ -116,9 +146,20 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "CivSim|Inventory Screen")
 	TObjectPtr<UInputAction> OpenAction;
 
+	/**
+	 * Holds the pawn still while a screen owned by someone else (a storage chest) is up.
+	 * The storage component calls this on the player's inventory; Blueprint rarely needs it.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "CivSim|Inventory Screen")
+	void SetMovementLocked(bool bLocked);
+
 	/** Soft cap per stack row. 0 = unlimited. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CivSim|Inventory", meta = (ClampMin = "0"))
 	int32 MaxStackSize = 0;
+
+	/** Cap on how many stack rows this inventory can hold. 0 = unlimited. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CivSim|Inventory", meta = (ClampMin = "0"))
+	int32 MaxSlots = 0;
 
 	/** Destroy the resource actor after a successful AddFromResourceActor. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CivSim|Inventory")
@@ -129,6 +170,13 @@ public:
 
 	UPROPERTY(BlueprintAssignable, Category = "CivSim|Inventory")
 	FInventoryResetSignature OnInventoryReset;
+
+	/**
+	 * Bind this from the inventory / storage screen. A transfer can touch several rows
+	 * at once, so this fires once per operation: clear the slot list and rebuild it.
+	 */
+	UPROPERTY(BlueprintAssignable, Category = "CivSim|Inventory")
+	FInventoryContentsChangedSignature OnInventoryContentsChanged;
 
 protected:
 	virtual void BeginPlay() override;
@@ -148,6 +196,9 @@ private:
 
 	int32 ResolveMaxStack(const UDataAsset* Resource) const;
 
+	/** Index into Items for a row of Get Items, or INDEX_NONE. Get Items skips empty rows. */
+	int32 ResolveVisibleStackIndex(int32 VisibleIndex) const;
+
 	// --- Inventory screen (Tab) internals ---
 	bool TryBindOpenAction();
 	void HandleOpenAction();
@@ -155,6 +206,7 @@ private:
 	void ReleaseMovementLock();
 
 	bool bInventoryOpen = false;
+	bool bExternalMovementLock = false;
 	bool bOpenActionBound = false;
 	bool bMoveInputIgnored = false;
 	bool bWalkSpeedSaved = false;

@@ -175,10 +175,11 @@ void UInventoryComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 		World->GetTimerManager().ClearTimer(BindRetryHandle);
 	}
 
-	if (bInventoryOpen)
+	if (bInventoryOpen || bExternalMovementLock)
 	{
 		ReleaseMovementLock();
 		bInventoryOpen = false;
+		bExternalMovementLock = false;
 	}
 
 	Super::EndPlay(EndPlayReason);
@@ -188,7 +189,7 @@ void UInventoryComponent::TickComponent(float DeltaTime, ELevelTick TickType, FA
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 
-	if (bInventoryOpen)
+	if (bInventoryOpen || bExternalMovementLock)
 	{
 		ApplyMovementLock();
 	}
@@ -207,13 +208,33 @@ void UInventoryComponent::SetInventoryOpen(bool bOpen)
 		ApplyMovementLock();
 		SetComponentTickEnabled(true);
 	}
-	else
+	else if (!bExternalMovementLock)
 	{
 		SetComponentTickEnabled(false);
 		ReleaseMovementLock();
 	}
 
 	OnInventoryOpenChanged.Broadcast(bInventoryOpen);
+}
+
+void UInventoryComponent::SetMovementLocked(bool bLocked)
+{
+	if (bExternalMovementLock == bLocked)
+	{
+		return;
+	}
+
+	bExternalMovementLock = bLocked;
+	if (bExternalMovementLock)
+	{
+		ApplyMovementLock();
+		SetComponentTickEnabled(true);
+	}
+	else if (!bInventoryOpen)
+	{
+		SetComponentTickEnabled(false);
+		ReleaseMovementLock();
+	}
 }
 
 void UInventoryComponent::ToggleInventory()
@@ -560,6 +581,13 @@ int32 UInventoryComponent::AddItem(UDataAsset* Resource, int32 Quantity)
 		return 0;
 	}
 
+	// Clamp up front so a caller can never add past Max Slots or past the stack limit.
+	Quantity = FMath::Min(Quantity, GetFreeSpaceFor(Resource));
+	if (Quantity <= 0)
+	{
+		return 0;
+	}
+
 	const int32 StackLimit = ResolveMaxStack(Resource);
 	const int32 PreviousTotal = GetItemQuantity(Resource);
 	int32 Remaining = Quantity;
@@ -600,6 +628,7 @@ int32 UInventoryComponent::AddItem(UDataAsset* Resource, int32 Quantity)
 	if (Added > 0)
 	{
 		OnInventoryChanged.Broadcast(Resource, PreviousTotal, PreviousTotal + Added);
+		OnInventoryContentsChanged.Broadcast();
 	}
 
 	return Added;
@@ -643,6 +672,7 @@ int32 UInventoryComponent::RemoveItem(UDataAsset* Resource, int32 Quantity)
 	if (Removed > 0)
 	{
 		OnInventoryChanged.Broadcast(Resource, PreviousTotal, PreviousTotal - Removed);
+		OnInventoryContentsChanged.Broadcast();
 	}
 
 	return Removed;
@@ -657,6 +687,140 @@ void UInventoryComponent::ClearInventory()
 
 	Items.Reset();
 	OnInventoryReset.Broadcast();
+	OnInventoryContentsChanged.Broadcast();
+}
+
+int32 UInventoryComponent::GetFreeSpaceFor(const UDataAsset* Resource) const
+{
+	if (!IsValid(Resource))
+	{
+		return 0;
+	}
+
+	const int32 StackLimit = ResolveMaxStack(Resource);
+	const int32 FreeSlots = MaxSlots > 0 ? FMath::Max(0, MaxSlots - Items.Num()) : TNumericLimits<int32>::Max();
+
+	if (StackLimit <= 0)
+	{
+		// Stacks are unlimited: one row is enough, so it is only a question of having a row.
+		const bool bHasRow = Items.ContainsByPredicate(
+			[Resource](const FInventoryItemStack& Stack) { return Stack.Resource == Resource; });
+		return (bHasRow || FreeSlots > 0) ? TNumericLimits<int32>::Max() : 0;
+	}
+
+	int64 Room = 0;
+	for (const FInventoryItemStack& Stack : Items)
+	{
+		if (Stack.Resource == Resource)
+		{
+			Room += FMath::Max(0, StackLimit - Stack.Quantity);
+		}
+	}
+
+	if (MaxSlots > 0)
+	{
+		Room += static_cast<int64>(FreeSlots) * StackLimit;
+	}
+	else
+	{
+		return TNumericLimits<int32>::Max();
+	}
+
+	return static_cast<int32>(FMath::Min<int64>(Room, TNumericLimits<int32>::Max()));
+}
+
+bool UInventoryComponent::CanAccept(const UDataAsset* Resource, int32 Quantity) const
+{
+	return GetFreeSpaceFor(Resource) >= FMath::Max(1, Quantity);
+}
+
+int32 UInventoryComponent::TransferTo(UInventoryComponent* Target, UDataAsset* Resource, int32 Quantity)
+{
+	if (!IsValid(Target) || Target == this || !IsValid(Resource) || Quantity <= 0)
+	{
+		return 0;
+	}
+
+	// Ask the target how much it can really take before anything leaves this inventory,
+	// otherwise a full target would swallow the difference.
+	const int32 Movable = FMath::Min3(Quantity, GetItemQuantity(Resource), Target->GetFreeSpaceFor(Resource));
+	if (Movable <= 0)
+	{
+		return 0;
+	}
+
+	const int32 Removed = RemoveItem(Resource, Movable);
+	if (Removed <= 0)
+	{
+		return 0;
+	}
+
+	const int32 Added = Target->AddItem(Resource, Removed);
+	if (Added < Removed)
+	{
+		// Should not happen after the check above, but never lose items if it does.
+		AddItem(Resource, Removed - Added);
+	}
+
+	return Added;
+}
+
+int32 UInventoryComponent::TransferStackTo(UInventoryComponent* Target, int32 StackIndex, int32 Quantity)
+{
+	const int32 RealIndex = ResolveVisibleStackIndex(StackIndex);
+	if (RealIndex == INDEX_NONE)
+	{
+		return 0;
+	}
+
+	const FInventoryItemStack& Stack = Items[RealIndex];
+	const int32 ToMove = Quantity > 0 ? FMath::Min(Quantity, Stack.Quantity) : Stack.Quantity;
+
+	return TransferTo(Target, Stack.Resource, ToMove);
+}
+
+int32 UInventoryComponent::TransferAllTo(UInventoryComponent* Target)
+{
+	if (!IsValid(Target) || Target == this)
+	{
+		return 0;
+	}
+
+	// Snapshot first: each transfer mutates Items.
+	TArray<FInventoryItemStack> Snapshot = GetItems();
+
+	int32 Moved = 0;
+	for (const FInventoryItemStack& Stack : Snapshot)
+	{
+		Moved += TransferTo(Target, Stack.Resource, Stack.Quantity);
+	}
+
+	return Moved;
+}
+
+int32 UInventoryComponent::ResolveVisibleStackIndex(int32 VisibleIndex) const
+{
+	if (VisibleIndex < 0)
+	{
+		return INDEX_NONE;
+	}
+
+	int32 Seen = 0;
+	for (int32 Index = 0; Index < Items.Num(); ++Index)
+	{
+		if (Items[Index].IsEmpty())
+		{
+			continue;
+		}
+
+		if (Seen == VisibleIndex)
+		{
+			return Index;
+		}
+		++Seen;
+	}
+
+	return INDEX_NONE;
 }
 
 int32 UInventoryComponent::GetItemQuantity(const UDataAsset* Resource) const
